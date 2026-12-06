@@ -1,3 +1,4 @@
+conda init
 conda env create -f environment.yml
 conda activate nerf
 bash download_example_data.sh
