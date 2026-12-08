@@ -1,5 +1,5 @@
 #!/bin/bash
-pip install tensorflow[and cuda]
+pip install tensorflow[and-cuda]
 pip install imageio
 pip install configargparse
 pip install tensorboard
