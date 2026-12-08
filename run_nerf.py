@@ -850,7 +850,7 @@ def train():
             print('Done, saving', rgbs.shape, disps.shape)
             moviebase = os.path.join(
                 basedir, expname, '{}_spiral_{:06d}_'.format(expname, i))
-            imageioc(moviebase + 'rgb.mp4',
+            imageio.mimwrite(moviebase + 'rgb.mp4',
                              to8b(rgbs), fps=30, quality=8, format='FFMPEG')
             imageio.mimwrite(moviebase + 'disp.mp4',
                              to8b(disps / np.max(disps)), fps=30, quality=8, format='FFMPEG')
