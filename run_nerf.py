@@ -2,7 +2,8 @@ import os
 os.environ['TF_FORCE_GPU_ALLOW_GROWTH'] = 'true'
 
 import sys
-import tensorflow as tf
+import tensorflow.compat.v1 as tf
+tf.disable_v2_behavior()
 import numpy as np
 import imageio
 import json
@@ -150,8 +151,7 @@ def render_rays(ray_batch,
         depth_map = tf.reduce_sum(weights * z_vals, axis=-1)
 
         # Disparity map is inverse depth.
-        disp_map = 1./tf.maximum(1e-10, depth_map /
-                                 tf.reduce_sum(weights, axis=-1))
+        disp_map = 1./tf.maximum(1e-10, tf.math.divide_no_nan(depth_map, tf.reduce_sum(weights, -1)))
 
         # Sum of weights along each ray. This value is in [0, 1] up to numerical error.
         acc_map = tf.reduce_sum(weights, -1)
@@ -750,7 +750,7 @@ def train():
     print('VAL views are', i_val)
 
     # Summary writers
-    writer = tf.contrib.summary.create_file_writer(
+    writer = tf.summary.create_file_writer(
         os.path.join(basedir, 'summaries', expname))
     writer.set_as_default()
 
@@ -835,7 +835,8 @@ def train():
         def save_weights(net, prefix, i):
             path = os.path.join(
                 basedir, expname, '{}_{:06d}.npy'.format(prefix, i))
-            np.save(path, net.get_weights())
+            weights = net.get_weights() if hasattr(net, 'get_weights') else [v.numpy() for v in net.variables]
+            np.save(path, np.array(weights, dtype=object))
             print('saved weights at', path)
 
         if i % args.i_weights == 0:
@@ -875,12 +876,13 @@ def train():
 
             print(expname, i, psnr.numpy(), loss.numpy(), global_step.numpy())
             print('iter time {:.05f}'.format(dt))
-            with tf.contrib.summary.record_summaries_every_n_global_steps(args.i_print):
-                tf.contrib.summary.scalar('loss', loss)
-                tf.contrib.summary.scalar('psnr', psnr)
-                tf.contrib.summary.histogram('tran', trans)
-                if args.N_importance > 0:
-                    tf.contrib.summary.scalar('psnr0', psnr0)
+            if i % args.i_print == 0:
+                with writer.as_default():
+                    tf.summary.scalar('loss', loss, step=i)
+                    tf.summary.scalar('psnr', psnr, step=i)
+                    tf.summary.histogram('tran', trans, step=i)
+                    if args.N_importance > 0:
+                        tf.summary.scalar('psnr0', psnr0, step=i)
 
             if i % args.i_img == 0:
 
@@ -896,31 +898,30 @@ def train():
                 
                 # Save out the validation image for Tensorboard-free monitoring
                 testimgdir = os.path.join(basedir, expname, 'tboard_val_imgs')
-                if i==0:
-                    os.makedirs(testimgdir, exist_ok=True)
+                
+                os.makedirs(testimgdir, exist_ok=True)
                 imageio.imwrite(os.path.join(testimgdir, '{:06d}.png'.format(i)), to8b(rgb))
 
-                with tf.contrib.summary.record_summaries_every_n_global_steps(args.i_img):
+                with writer.as_default():
+                    tf.summary.image('rgb', to8b(rgb)[tf.newaxis], step=i)
 
-                    tf.contrib.summary.image('rgb', to8b(rgb)[tf.newaxis])
-                    tf.contrib.summary.image(
-                        'disp', disp[tf.newaxis, ..., tf.newaxis])
-                    tf.contrib.summary.image(
-                        'acc', acc[tf.newaxis, ..., tf.newaxis])
+                    tf.summary.image(
+                        'disp', disp[tf.newaxis, ..., tf.newaxis], step=i)
+                    tf.summary.image(
+                        'acc', acc[tf.newaxis, ..., tf.newaxis], step=i)
 
-                    tf.contrib.summary.scalar('psnr_holdout', psnr)
-                    tf.contrib.summary.image('rgb_holdout', target[tf.newaxis])
+                    tf.summary.scalar('psnr_holdout', psnr, step=i)
+                    tf.summary.image('rgb_holdout', target[tf.newaxis], step=i)
 
                 if args.N_importance > 0:
 
-                    with tf.contrib.summary.record_summaries_every_n_global_steps(args.i_img):
-                        tf.contrib.summary.image(
-                            'rgb0', to8b(extras['rgb0'])[tf.newaxis])
-                        tf.contrib.summary.image(
-                            'disp0', extras['disp0'][tf.newaxis, ..., tf.newaxis])
-                        tf.contrib.summary.image(
-                            'z_std', extras['z_std'][tf.newaxis, ..., tf.newaxis])
-
+                    with writer.as_default():
+                        tf.summary.image(
+                            'rgb0', to8b(extras['rgb0'])[tf.newaxis], step=i)
+                        tf.summary.image(
+                            'disp0', extras['disp0'][tf.newaxis, ..., tf.newaxis], step=i)
+                        tf.summary.image(
+                            'z_std', extras['z_std'][tf.newaxis, ..., tf.newaxis], step=i)
         global_step.assign_add(1)
 
 
